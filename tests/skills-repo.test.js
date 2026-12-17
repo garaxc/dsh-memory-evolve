@@ -158,6 +158,79 @@ test('首次技能轨从孤立分支起步：不把记忆仓主分支的内容�
   }
 })
 
+test('清单以 skills-global 分支为权威：主工作树的旧清单不覆盖分支清单', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'skills-repo-manifest-src-'))
+  try {
+    const origin = join(root, 'origin.git')
+    mkdirSync(origin, { recursive: true })
+    g(origin, 'init', '-q', '--bare')
+
+    const a = makeRepo(join(root, 'a'))
+    g(a, 'remote', 'add', 'origin', origin)
+    const skillsA = join(root, 'skills-a')
+    mkdirSync(skillsA, { recursive: true })
+    makeSkill(skillsA, 'alpha', 'a-alpha')
+    makeSkill(skillsA, 'beta', 'a-beta')
+    writeManifest(a, { root: skillsA, skills: ['alpha'] })
+    assert.equal((await runSkillsSync({ memDir: a, push: true })).ok, true)
+
+    // 分支上把清单更新成新版（alpha + beta），提交回 skills-global
+    const wt = join(root, 'wt-manifest')
+    g(a, 'worktree', 'add', wt, 'skills-global')
+    writeFileSync(join(wt, 'skills-sync.manifest.json'),
+      `${JSON.stringify({ root: skillsA, skills: ['alpha', 'beta'] }, null, 2)}\n`, 'utf8')
+    g(wt, 'add', '-f', 'skills-sync.manifest.json')
+    g(wt, 'commit', '-q', '-m', 'update manifest on branch')
+    g(a, 'worktree', 'remove', '--force', wt)
+
+    // 主工作树那份漂移回旧清单（旧版只点名 alpha）
+    writeManifest(a, { root: skillsA, skills: ['alpha'] })
+
+    const res = await runSkillsSync({ memDir: a, push: true })
+    assert.equal(res.ok, true, res.message)
+    assert.deepEqual(res.copied.slice().sort(), ['alpha', 'beta'], '应按分支清单出向镜像（含 beta）')
+
+    const remoteFiles = g(origin, 'ls-tree', '-r', '--name-only', 'dsh-shared/skills')
+      .trim().split('\n').filter(Boolean)
+    assert.ok(remoteFiles.includes('skills/beta/SKILL.md'), 'beta 应随分支清单进入技能轨')
+    // 主工作树那份被回写成镜像（与分支一致）
+    assert.deepEqual(readManifest(a).skills.slice().sort(), ['alpha', 'beta'],
+      '主工作树的清单镜像应被回写为分支版本')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('分支清单为空 = 不同步：主工作树的残留清单不再让同步复活', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'skills-repo-manifest-empty-'))
+  try {
+    const origin = join(root, 'origin.git')
+    mkdirSync(origin, { recursive: true })
+    g(origin, 'init', '-q', '--bare')
+
+    const a = makeRepo(join(root, 'a'))
+    g(a, 'remote', 'add', 'origin', origin)
+    const skillsA = join(root, 'skills-a')
+    mkdirSync(skillsA, { recursive: true })
+    makeSkill(skillsA, 'alpha', 'a-alpha')
+    writeManifest(a, { root: skillsA, skills: ['alpha'] })
+    assert.equal((await runSkillsSync({ memDir: a, push: true })).ok, true)
+
+    const wt = join(root, 'wt-manifest-empty')
+    g(a, 'worktree', 'add', wt, 'skills-global')
+    writeFileSync(join(wt, 'skills-sync.manifest.json'), `${JSON.stringify({ skills: [] }, null, 2)}\n`, 'utf8')
+    g(wt, 'add', '-f', 'skills-sync.manifest.json')
+    g(wt, 'commit', '-q', '-m', 'empty manifest')
+    g(a, 'worktree', 'remove', '--force', wt)
+
+    const res = await runSkillsSync({ memDir: a, push: true })
+    assert.equal(res.ok, true)
+    assert.equal(res.skipped, 'empty-manifest', '分支上的空清单是权威 → 跳过同步')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('技能轨的 git 调用走统一 runGit（环境变量白名单）并使用 --orphan', () => {
   const src = readFileSync(new URL('../lib/sync/skills-repo.js', import.meta.url), 'utf8')
   assert.ok(src.includes("from './repo.js'"), '必须复用 runGit/白名单环境')
