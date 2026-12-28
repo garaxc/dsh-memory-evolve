@@ -6,7 +6,7 @@
 
 > **一句话**：让 DeepSeek Harness 里的 AI 拥有跨会话的长期记忆，替你管待办与技能，还能拉起一群会话、把重活派给外部 AI 代理——**越用越懂你，换会话不丢上下文**。
 
-相关文档：[详细功能说明](README-详细说明.md) · [记忆同步](docs/记忆同步.md) · [COI 调度](docs/COI-调度.md) · [Windows 开发](docs/DEVELOPING-WINDOWS.md) · [更新日志](docs/CHANGELOG.md) · [English](README.en.md)
+相关文档：[详细功能说明](README-详细说明.md) · [记忆同步](docs/记忆同步.md) · [记忆召回层](docs/recall.md) · [COI 调度](docs/COI-调度.md) · [Windows 开发](docs/DEVELOPING-WINDOWS.md) · [更新日志](docs/CHANGELOG.md) · [English](README.en.md)
 
 ---
 
@@ -93,7 +93,7 @@ dsh plugin --profile web add @escapekarma49/dsh-memory-evolve
 
 > **0.7.8 起**：旧版按工作目录的原始拼写（Windows 上是反斜杠）建项目桶，新版按归一化写法，升级后可能出现「项目记忆看起来没了」——数据其实还在旧桶里。0.7.8 会自动按历史拼写把旧桶一起读出来，并在记忆 Tab 顶部显示「记忆体检」，可一键把旧桶合并进当前桶（源目录备份到 `projects/.merged/`）。
 
-> **想回退到上游版本**：先删掉本 fork 新增的配置键（`summaryMinChars`、`maxEntriesPerFile`、`snapshotSessionName`、`trustedHosts`、`skinSafeSurfaces`、`channelSendRoots`、`projectInjectMode`、`dailyInjectMode`、`memoryProgressiveDisclosure`、`userProgressiveDisclosure`、`backupKeep`、`keyDutyText`），否则上游更严格的配置校验会报「未知配置项」并拒绝加载。
+> **想回退到上游版本**：先删掉本 fork 新增的配置键（`summaryMinChars`、`maxEntriesPerFile`、`snapshotSessionName`、`trustedHosts`、`skinSafeSurfaces`、`channelSendRoots`、`projectInjectMode`、`dailyInjectMode`、`memoryProgressiveDisclosure`、`userProgressiveDisclosure`、`backupKeep`、`keyDutyText`、`recallEnabled`、`recallMaxEntries`、`recallExcerptChars`、`recallBudgetChars`），否则上游更严格的配置校验会报「未知配置项」并拒绝加载。
 
 **怎么知道自己有没有新版？** 打开「设置 → Memory Evolve → 版本」，它会先告诉你**安装方式**：
 
@@ -316,6 +316,7 @@ AI 的对话是「一次性」的：换项目、隔几天、开新会话就忘�
 | `keyProgressiveDisclosure` / `memoryProgressiveDisclosure` / `userProgressiveDisclosure` | `off` | `off` 全量注入 / `auto` 小数据量全量 / `on` 始终摘要 |
 | `summaryMinChars` | `0` | 摘要模式下正文不超过该字符数的条目保持全文，更长的才折成摘要行。`0`=关闭（与旧版一致），建议 `400`（实测省约 61%）；相邻版本 0.5.0 起可用 |
 | `keyDutyText` | `''` | 自定义每回合收尾的「项目关键记忆」提示行（空 = 用内置文案，上限 500 字）。团队可借此约定 key 里只放什么；关闭整个提示仍用 `perTurnKeyWrites: false`。0.7.9 起可用 |
+| `recallEnabled` / `recallMaxEntries` / `recallExcerptChars` / `recallBudgetChars` | `true` / `5` / `160` / `600` | 记忆召回层：每轮直接用户消息触发触发词+一跳双向链接召回，命中摘录按预算追加；每次检索写 trace 到 `<memoryDir>/recall/trace.jsonl`。见 [docs/recall.md](docs/recall.md) |
 | `backupKeep` | `5` | drift 备份（`*.bak.<时间戳>`）保留份数，`0` = 不保留。长期使用的库可调小省盘，排查问题时调大可留现场。0.7.9 起可用 |
 | `trustedHosts` | `[]` | 允许访问插件 HTTP 接口的额外 Host（局域网 / 反向代理场景）。默认空 = 只接受本机回环访问；跨站请求一律拒绝。0.5.0 起可用；0.8.0 起宿主自己去鉴权，这份白名单只作用于插件自己的同源校验 |
 | `skinSafeSurfaces` | `auto` | 皮肤兼容表面。`auto` = 探测主题底色是否半透明，透明时给插件面板加内置不透明底（装了皮肤也能看清），不透明时保持主题原样；`on` = 始终加不透明底；`off` = 始终跟随主题。0.7.2 起可用 |

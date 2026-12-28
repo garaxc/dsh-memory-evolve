@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { apply as applyReal, gitBranch, gitBranchList, inject, resolveConfig, renderSnapshot, resolveRevealTarget, toWindowsPath, RUNTIME_KEYS, validateRuntimePatch } from '../lib/index.js'
+import { apply as applyReal, gitBranch, gitBranchList, inject, installReviewDueReminder, resolveConfig, renderSnapshot, resolveRevealTarget, toWindowsPath, RUNTIME_KEYS, validateRuntimePatch } from '../lib/index.js'
 import { makeIsolatedApply } from './helpers/isolate-skills.js'
 
 // issue #105：真实 apply() 会把包内 5 个内置技能同步进用户的 ~/.agents/skills。
@@ -724,13 +724,14 @@ test('renderSnapshot review section: main sessions only, when enabled, static te
   assert.ok(on.includes('memory_suggest'))
   assert.ok(on.includes('skill_manage'))
   assert.ok(!on.includes('本轮执行完毕'), 'completion phrase removed')
-  // due warning: the snapshot itself announces an overdue review (with
-  // interval + mode, so the model never has to poll the tool)
+  // due reminder never changes the snapshot text (it travels as a small
+  // plugin message from installReviewDueReminder); due vs not-due snapshots
+  // must be byte-identical.
   const dueSnap = renderSnapshot(resolveConfig({ memoryDir: dir, reviewEnabled: true }), store, agent, { turnsOf: () => 99 })
-  assert.ok(dueSnap.includes('⚠️ **记忆审查已到期**'))
-  assert.ok(dueSnap.includes('mode=suggest'))
-  assert.ok(dueSnap.includes('action=complete'))
   const notDueSnap = renderSnapshot(resolveConfig({ memoryDir: dir, reviewEnabled: true }), store, agent, { turnsOf: () => 0 })
+  assert.equal(dueSnap, notDueSnap)
+  assert.ok(!dueSnap.includes('⚠️ **记忆审查已到期**'))
+  assert.ok(notDueSnap.includes('action=complete'))
   assert.ok(!notDueSnap.includes('⚠️ **记忆审查已到期**'))
   // review disabled → no section
   const off = renderSnapshot(config, store, agent)
@@ -740,6 +741,39 @@ test('renderSnapshot review section: main sessions only, when enabled, static te
   const sub = renderSnapshot(resolveConfig({ memoryDir: dir, reviewEnabled: true }), store, { id: 's', session: { header: { origin: 'subagent' } } })
   assert.ok(!sub.includes('memory_review_status'))
   assert.ok(sub.includes('独立成果'))
+  clean(dir)
+})
+
+test('installReviewDueReminder delivers the due reminder as a small plugin message', async () => {
+  const dir = tempDir()
+  const config = resolveConfig({ memoryDir: dir, reviewEnabled: true, reviewInterval: 10, reviewMode: 'suggest' })
+  const ctx = fakeCtx()
+  const agent = { id: 'a', session: { header: { cwd: '/proj/x' } } }
+  const decision = {
+    kind: 'enter',
+    messages: [{ role: 'user', id: 'u1', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }],
+  }
+  const next = () => Promise.resolve(decision)
+  const install = (counter) => installReviewDueReminder(ctx, { getConfig: () => config, counter })
+  install({ turnsOf: () => 9 })
+  const handlerNotDue = ctx.state.listeners['agent/pre-step'].at(-1)
+  const notDue = await handlerNotDue({ agent, turn: 1, step: 1 }, next)
+  assert.equal(notDue, decision, 'not due leaves the step untouched')
+
+  install({ turnsOf: () => 10 })
+  const handler = ctx.state.listeners['agent/pre-step'].at(-1)
+  const first = await handler({ agent, turn: 1, step: 1 }, next)
+  assert.equal(first.messages.length, 2)
+  const added = first.messages[1]
+  assert.equal(added.source.kind, PLUGIN_SOURCE_KIND)
+  assert.ok(added.content[0].text.includes('记忆审查已到期'))
+  assert.ok(added.content[0].text.includes('mode=suggest'))
+  assert.ok(added.content[0].text.includes('action=complete'))
+  assert.ok(added.content[0].text.length < 400, 'reminder stays small')
+  const secondStep = await handler({ agent, turn: 1, step: 2 }, next)
+  assert.equal(secondStep.messages.length, 1, 'announces once per turn')
+  const nextTurn = await handler({ agent, turn: 2, step: 1 }, next)
+  assert.equal(nextTurn.messages.length, 2, 'next turn reminds again while still due')
   clean(dir)
 })
 
@@ -1324,4 +1358,16 @@ test('locale watcher follows both the legacy and the 0.2.0 settings events', () 
   setLocale('zh')
   clean(dir2)
   clean(dir3)
+})
+
+test('apply wires the recall pre-step hook by default and honors recallEnabled=false', () => {
+  const dir = tempDir()
+  const enabled = fakeCtx()
+  apply(enabled, { memoryDir: dir })
+  assert.equal(enabled.state.listeners['agent/pre-step']?.length, 1)
+
+  const disabled = fakeCtx()
+  apply(disabled, { memoryDir: tempDir(), recallEnabled: false })
+  assert.equal(disabled.state.listeners['agent/pre-step']?.length ?? 0, 0)
+  clean(dir)
 })

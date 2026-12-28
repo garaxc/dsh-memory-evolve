@@ -14,7 +14,7 @@
  *  1. 规则复刻自检——确认这条准入规则确实会拒绝退役写法（否则下面的断言
  *     就是空转的假绿）；
  *  2. 常量形状——`PLUGIN_SOURCE_KIND` 必须是 `plugin:<包名>`；
- *  3. 静态扫描——`lib/` 里不得再出现退役写法，且四处注入点都引用同一常量
+ *  3. 静态扫描——`lib/` 里不得再出现退役写法，且五处注入点都引用同一常量
  *     （防未来新增注入点时又手写一份 kind）。
  *
  * 行为侧的证据在别处：`tests/coi.test.js`（会话广播 / 房间动态 / COI 完成
@@ -84,9 +84,10 @@ test('lib/ 里不得残留退役写法（裸 kind: \'plugin\' + 并列 plugin �
   assert.deepEqual(offenders, [], `这些文件仍在使用退役写法：${offenders.join(', ')}`)
 })
 
-test('四处注入点全部引用 PLUGIN_SOURCE_KIND（防新增注入点手写 kind）', () => {
+test('五处注入点全部引用 PLUGIN_SOURCE_KIND（防新增注入点手写 kind）', () => {
   // 注入点清单：coi/index.js deliver()、coi/scheduler.js #deliver()、
-  // coi/ws-coord.js userMessage() 与公告板。每个文件都必须 import 常量。
+  // coi/ws-coord.js userMessage() 与公告板、recall/hook.js 召回摘录消息。
+  // 每个文件都必须 import 常量。
   const sources = libSources()
   const byFile = new Map(sources.map(({ file, text }) => [file, text]))
   for (const file of ['coi/index.js', 'coi/scheduler.js', 'coi/ws-coord.js']) {
@@ -94,10 +95,11 @@ test('四处注入点全部引用 PLUGIN_SOURCE_KIND（防新增注入点手写 
     assert.ok(text !== undefined, `缺少文件 ${file}`)
     assert.match(text, /import \{[^}]*PLUGIN_SOURCE_KIND[^}]*\} from '\.\/source\.js'/, `${file} 未从 './source.js' 导入常量`)
   }
+  assert.match(byFile.get('recall/hook.js') ?? '', /import \{ PLUGIN_SOURCE_KIND \} from '\.\.\/coi\/source\.js'/, 'recall/hook.js 未引用 PLUGIN_SOURCE_KIND')
   // 注入消息都用 `source`（单数）或 `source:` 字段承载 kind；
-  // 计数应等于四处（ws-coord 两处、scheduler 一处、coi/index 一处）。
+  // 计数应等于五处（ws-coord 两处、scheduler 一处、coi/index 一处、recall/hook 一处）。
   const usages = sources
     .flatMap(({ file, text }) => text.split('\n').map((line, index) => ({ file, line: index + 1, text: line })))
     .filter(({ text }) => text.includes('kind: PLUGIN_SOURCE_KIND'))
-  assert.equal(usages.length, 4, `PLUGIN_SOURCE_KIND 使用点应为 4 处，实际 ${usages.length} 处：${usages.map((u) => `${u.file}:${u.line}`).join(', ')}`)
+  assert.equal(usages.length, 5, `PLUGIN_SOURCE_KIND 使用点应为 5 处，实际 ${usages.length} 处：${usages.map((u) => `${u.file}:${u.line}`).join(', ')}`)
 })

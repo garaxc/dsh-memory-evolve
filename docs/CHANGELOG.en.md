@@ -2,13 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **Memory recall layer (enabled by default)**: `agent/pre-step` runs trigger-word and one-hop bidirectional-link recall for each direct user message; matched excerpts are appended as one plugin-sourced message within `recallMaxEntries` / `recallExcerptChars` / `recallBudgetChars`. The full snapshot and canonical memory files stay unchanged. Sidecars live in `<memoryDir>/recall/{triggers.json,links.json}`; every retrieval (including zero-hit turns) appends a trace without raw query text to `<memoryDir>/recall/trace.jsonl`. Adds `recallEnabled` (`true`), budget settings, and `scripts/recall-report.mjs`; see `docs/recall.md`.
+
 ### Fixed
+
+- **The memory-review due reminder now travels as its own small plugin message**: `memory:snapshot` no longer changes text on `dueWarning`. Once `reviewInterval` is reached, `installReviewDueReminder` (on `agent/pre-step`) appends one `plugin:dsh-memory-evolve` message per user turn and stops after `memory_review_status complete` resets the counter. This keeps a review cycle from re-materializing the whole runtime-context snapshot. `tests/plugin.test.js` now asserts byte-identical due / not-due snapshots and covers the reminder message.
 
 - **`trustedHosts` now works for LAN / reverse-proxy requests**: browser GET requests normally omit `Origin`; non-loopback peers were previously rejected unconditionally on that path, even when the Host was listed in `trustedHosts`, so every plugin API call returned 403 over LAN and the settings and memory tabs were not registered. A remote peer is now accepted only when its Host explicitly matches `trustedHosts`; loopback hostnames do not automatically admit remote peers, and unlisted Hosts, cross-site requests and non-JSON writes remain rejected.
 
 ### Tests
 
 - `tests/api-csrf.test.js` adds regression cases for a remote request without `Origin` allowed when its Host matches `trustedHosts`, and for a loopback Host not admitting a remote peer; remote requests without the allow-list remain rejected.
+- `tests/recall.test.js` covers trigger/link priority, budget truncation, zero-hit traces and queryHash, visible sidecar errors, current-project KEY visibility, pre-step firing only on direct user text, report aggregation, and config validation.
 
 ## 2026-12-16 · v0.9.1
 

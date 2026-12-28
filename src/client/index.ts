@@ -2144,10 +2144,11 @@ export function apply(ctx: Context): void {
   // DSH 0.2.0 起 sessions 服务删掉了 open()，改走 ctx.uiWorkspace.openSession。
   let notifyBellCancelled = false
   let disposeNotifyBell: (() => void) | undefined
-  void fetch('/memory-evolve/api/notifications/unread')
+  // 探测改读始终存在的 /api/config（未启用端点会 404 在 console 留噪声）。
+  void fetch('/memory-evolve/api/config')
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then(() => {
-      if (notifyBellCancelled) return
+    .then((data: { config?: { notifyEnabled?: boolean } }) => {
+      if (notifyBellCancelled || data.config?.notifyEnabled !== true) return
       disposeNotifyBell = createNotificationBell({
         openSession: (sessionId) => { openSessionCompat(ctx, sessionId) },
         t,
@@ -2426,10 +2427,10 @@ export function apply(ctx: Context): void {
       .catch(() => { /* 红点是尽力而为；Tab 本身不受影响 */ })
   }
 
-  void fetch('/memory-evolve/api/coi/config')
+  void fetch('/memory-evolve/api/config')
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then(() => {
-      if (coiCancelled) return
+    .then((data: { config?: { coiEnabled?: boolean } }) => {
+      if (coiCancelled || data.config?.coiEnabled !== true) return
       registerCoiTab()
       pollCoiRunning()
       const coiTimer = setInterval(pollCoiRunning, BADGE_POLL_MS)
@@ -2495,10 +2496,10 @@ export function apply(ctx: Context): void {
   // /memory-evolve/api/broadcast 存在才注册（未启用时 API 404，Tab 隐藏）。
   let broadcastTabCancelled = false
   let disposeBroadcastTab: (() => void) | undefined
-  void fetch('/memory-evolve/api/broadcast/messages')
+  void fetch('/memory-evolve/api/config')
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then(() => {
-      if (broadcastTabCancelled) return
+    .then((data: { config?: { broadcastEnabled?: boolean } }) => {
+      if (broadcastTabCancelled || data.config?.broadcastEnabled !== true) return
       disposeBroadcastTab = ctx.slots.inject('conversation.view', () =>
         ctx.slots.register({
           name: 'conversation.view',
@@ -2532,10 +2533,10 @@ export function apply(ctx: Context): void {
   let disposeWideBubble: (() => void) | undefined
   let disposeContextMeterWarn: (() => void) | undefined
   let disposeMermaidRender: (() => void) | undefined
-  void fetch('/memory-evolve/api/ui-settings/state')
+  void fetch('/memory-evolve/api/config')
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then((data: { enabled?: boolean }) => {
-      if (uiSettingsCancelled || data.enabled !== true) return
+    .then((data: { config?: { uiSettingsEnabled?: boolean } }) => {
+      if (uiSettingsCancelled || data.config?.uiSettingsEnabled !== true) return
       // 1. 创建各功能控制器（先创建、后按开关状态 setEnabled）。
       const sessionFilter = createSessionFilter({
         barTitle: t('uiSettings.feature.sessionFilter'),
@@ -2624,10 +2625,10 @@ export function apply(ctx: Context): void {
       })
       .catch(() => { /* badge is best-effort; the tab still works */ })
   }
-  void fetch('/memory-evolve/api/prompts/sources')
+  void fetch('/memory-evolve/api/config')
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then(() => {
-      if (promptCancelled) return
+    .then((data: { config?: { promptsEnabled?: boolean } }) => {
+      if (promptCancelled || data.config?.promptsEnabled !== true) return
       registerPromptTab()
       pollPromptBadge()
       const promptBadgeTimer = setInterval(pollPromptBadge, BADGE_POLL_MS)
@@ -2659,10 +2660,10 @@ export function apply(ctx: Context): void {
   let disposeBookmarkInjector: (() => void) | undefined
   let currentBookmarkSessionId = '' // 由捕获器写入，注入器点击时读取
   let bookmarkInjectorStarted = false // 防重复创建（捕获器可能多次渲染）
-  void fetch('/memory-evolve/api/bookmarks/state')
+  void fetch('/memory-evolve/api/config')
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then((data: { enabled?: boolean }) => {
-      if (bookmarkCancelled || data.enabled !== true) return
+    .then((data: { config?: { bookmarkEnabled?: boolean } }) => {
+      if (bookmarkCancelled || data.config?.bookmarkEnabled !== true) return
       // 1. 会话 id 捕获器（header.actions 是 list 槽，可与官方/插件其他按钮共存）。
       disposeBookmarkCapture = ctx.slots.inject('conversation.session.header.actions', () =>
         ctx.slots.register({
@@ -2714,10 +2715,10 @@ export function apply(ctx: Context): void {
   // 端点 404，Tab 完全不注入。
   let canvasCancelled = false
   let disposeCanvasTab: (() => void) | undefined
-  void fetch('/memory-evolve/api/canvas/state')
+  void fetch('/memory-evolve/api/config')
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then((data: { enabled?: boolean }) => {
-      if (canvasCancelled || data.enabled !== true) return
+    .then((data: { config?: { canvasEnabled?: boolean } }) => {
+      if (canvasCancelled || data.config?.canvasEnabled !== true) return
       disposeCanvasTab = registerCanvasTab(
         ctx as unknown as import('./canvas-grok/index.ts').CanvasTabHost,
         { t, openSession: (sessionId) => { openSessionCompat(ctx, sessionId) } },

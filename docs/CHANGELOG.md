@@ -2,13 +2,20 @@
 
 ## 未发布
 
+### 新增
+
+- **记忆召回层（默认启用）**：`agent/pre-step` 对每条直接用户消息运行触发词 + 一跳双向链接召回，命中的短摘录按 `recallMaxEntries` / `recallExcerptChars` / `recallBudgetChars` 预算追加为一条插件消息；不修改全量快照与记忆正本。sidecar 位于 `<memoryDir>/recall/{triggers.json,links.json}`；每次检索（含零命中）追加一条不含原话的 trace 到 `<memoryDir>/recall/trace.jsonl`。新增 `recallEnabled`（`true`）及预算配置；新增 `scripts/recall-report.mjs` 读取每周召回读数。文档见 `docs/recall.md`。
+
 ### 修复
+
+- **审阅到期提醒改走独立小消息**：`memory:snapshot` 不再因 `dueWarning` 改变文本；到达 `reviewInterval` 后由 `agent/pre-step` 的 `installReviewDueReminder` 追加一条 `plugin:dsh-memory-evolve` 来源的小消息（每个用户回合最多一次，`memory_review_status complete` 复位后停止）。避免每到审阅周期就把整份 runtime-context 快照重发。`tests/plugin.test.js` 改为断言 due / not-due 的 `renderSnapshot` 输出逐字节相同，并覆盖提醒消息。
 
 - **`trustedHosts` 对局域网 / 反向代理请求生效**：浏览器发起的 GET 请求通常不带 `Origin`；此前非回环对端会在这条路径上被无条件拒绝，即使 Host 已列入 `trustedHosts`，导致 LAN 访问时插件 API 全部 403、设置与记忆 Tab 不注册。现在远端对端只有 Host 显式命中 `trustedHosts` 才放行；回环主机名不会自动放行远端对端，未配置的 Host、跨站请求、非 JSON 写请求仍按原规则拒绝。
 
 ### 测试
 
 - `tests/api-csrf.test.js` 新增无 Origin 远端请求命中 `trustedHosts` 时放行，以及回环 Host 不能自动放行远端对端的回归用例；未配置白名单的远端请求继续拒绝。
+- `tests/recall.test.js` 覆盖触发词/双向链接优先级、预算截断、零命中 trace 与 queryHash、sidecar 错误可见、当前项目 KEY 可见性、pre-step 只在直接用户消息触发、报告汇总与配置校验。
 
 ## 2026-12-16 · v0.9.1
 
